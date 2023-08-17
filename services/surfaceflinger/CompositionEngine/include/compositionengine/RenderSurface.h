@@ -84,6 +84,9 @@ public:
     virtual std::shared_ptr<renderengine::ExternalTexture> dequeueBuffer(
             base::unique_fd* bufferFence) = 0;
 
+    // RK: Call NativeWindows perform interface
+    virtual int perform(int operation, uint64_t usage) = 0;
+
     // Queues the drawn buffer for consumption by HWC. readyFence is the fence
     // which will fire when the buffer is ready for consumption.
     virtual void queueBuffer(base::unique_fd readyFence, float hdrSdrRatio) = 0;
