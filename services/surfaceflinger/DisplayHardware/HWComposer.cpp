@@ -1156,10 +1156,10 @@ bool HWComposer::shouldIgnoreHotplugConnect(hal::HWDisplayId hwcDisplayId, uint8
     }
 
     // Legacy mode only supports IDs LEGACY_DISPLAY_TYPE_PRIMARY and LEGACY_DISPLAY_TYPE_EXTERNAL.
-    if (!mHasMultiDisplaySupport && mPhysicalDisplayIdMap.size() == 2) {
-        ALOGE("Ignoring connection of tertiary display %" PRIu64, hwcDisplayId);
-        return true;
-    }
+    // if (!mHasMultiDisplaySupport && mPhysicalDisplayIdMap.size() == 2) {
+    //     ALOGE("Ignoring connection of tertiary display %" PRIu64, hwcDisplayId);
+    //     return true;
+    // }
 
     return false;
 }
@@ -1208,7 +1208,7 @@ std::optional<DisplayIdentificationInfo> HWComposer::onHotplugConnect(
             } else {
                 ALOGW_IF(hasDisplayIdentificationData,
                          "Ignoring identification data for display %" PRIu64, hwcDisplayId);
-                port = isPrimary ? LEGACY_DISPLAY_TYPE_PRIMARY : LEGACY_DISPLAY_TYPE_EXTERNAL;
+                port = isPrimary ? LEGACY_DISPLAY_TYPE_PRIMARY : hwcDisplayId;
             }
 
             return DisplayIdentificationInfo{.id = PhysicalDisplayId::fromPort(port),
