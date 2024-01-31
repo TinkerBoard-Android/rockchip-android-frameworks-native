@@ -19,6 +19,7 @@
 #include <scheduler/FrameTargeter.h>
 #include <scheduler/IVsyncSource.h>
 #include <utils/Log.h>
+#include <cutils/properties.h>
 
 namespace android::scheduler {
 using namespace std::chrono_literals;
@@ -27,7 +28,14 @@ FrameTarget::FrameTarget(const std::string& displayLabel)
       : mFramePending("PrevFramePending " + displayLabel, false),
         mFrameMissed("PrevFrameMissed " + displayLabel, false),
         mHwcFrameMissed("PrevHwcFrameMissed " + displayLabel, false),
-        mGpuFrameMissed("PrevGpuFrameMissed " + displayLabel, false) {}
+        mGpuFrameMissed("PrevGpuFrameMissed " + displayLabel, false) {
+
+    //-------rk-code-----
+    char value[PROPERTY_VALUE_MAX];
+    property_get("debug.sf.disable_frame_pending_by_svep_running", value, "0");
+    mDisableFramePending = atoi(value) > 0;
+    //------------
+}
 
 std::pair<bool /* wouldBackpressure */, FrameTarget::PresentFence>
 FrameTarget::expectedSignaledPresentFence(Period vsyncPeriod, Period minFramePeriod) const {
@@ -155,6 +163,17 @@ void FrameTargeter::beginFrame(const BeginFrameArgs& args, const IVsyncSource& v
     const auto& isFencePending = *isFencePendingFuncPtr;
     mFramePending = fence.fenceTime != FenceTime::NO_FENCE &&
             isFencePending(fence.fenceTime, graceTimeForPresentFenceMs);
+
+    //-------rk-code-----
+    // RK SVEP 由于单帧耗时时间大于 1 Vsync时间，故打开SVEP后，需要关闭FencePending逻辑
+    if(mDisableFramePending && mFramePending){
+        char value[PROPERTY_VALUE_MAX];
+        property_get("vendor.hwc.svep_state", value, "0");
+        if(atoi(value) > 0){
+            mFramePending = false;
+        }
+    }
+    //------------
 
     // A frame is missed if the prior frame is still pending. If no longer pending, then we still
     // count the frame as missed if the predicted present time was further in the past than when the
