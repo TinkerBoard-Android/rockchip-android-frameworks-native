@@ -58,6 +58,9 @@ struct DisplayViewport {
     int32_t physicalBottom;
     int32_t deviceWidth;
     int32_t deviceHeight;
+    //----rk-code-------
+    int32_t mirrorDisplayId;
+    //------------------
     bool isActive;
     std::string uniqueId;
     // The actual (hardware) port that the associated display is connected to.
@@ -78,6 +81,9 @@ struct DisplayViewport {
             physicalBottom(0),
             deviceWidth(0),
             deviceHeight(0),
+	    //----rk-code-------
+            mirrorDisplayId(-1),
+            //------------------
             isActive(false),
             uniqueId(),
             physicalPort(std::nullopt),
@@ -89,8 +95,11 @@ struct DisplayViewport {
                 logicalRight == other.logicalRight && logicalBottom == other.logicalBottom &&
                 physicalLeft == other.physicalLeft && physicalTop == other.physicalTop &&
                 physicalRight == other.physicalRight && physicalBottom == other.physicalBottom &&
-                deviceWidth == other.deviceWidth && deviceHeight == other.deviceHeight &&
+                //-------rk-changed---------
+                //deviceWidth == other.deviceWidth && deviceHeight == other.deviceHeight &&
+                deviceWidth == other.deviceWidth && deviceHeight == other.deviceHeight && mirrorDisplayId == other.mirrorDisplayId &&
                 isActive == other.isActive && uniqueId == other.uniqueId &&
+                //--------------------------
                 physicalPort == other.physicalPort && type == other.type;
     }
 
@@ -113,6 +122,9 @@ struct DisplayViewport {
         physicalBottom = height;
         deviceWidth = width;
         deviceHeight = height;
+	//----rk-code-------
+        mirrorDisplayId=-1;
+        //------------------
         isActive = true;
         uniqueId.clear();
         physicalPort = std::nullopt;
@@ -120,12 +132,12 @@ struct DisplayViewport {
     }
 
     std::string toString() const {
-        return StringPrintf("Viewport %s: displayId=%s, uniqueId=%s, port=%s, orientation=%d, "
+        return StringPrintf("Viewport %s: displayId=%s, mirrorDisplayId=%d, uniqueId=%s, port=%s, orientation=%d, "
                             "logicalFrame=[%d, %d, %d, %d], "
                             "physicalFrame=[%d, %d, %d, %d], "
                             "deviceSize=[%d, %d], "
                             "isActive=[%d]",
-                            ftl::enum_string(type).c_str(), displayId.toString().c_str(),
+                            ftl::enum_string(type).c_str(), displayId.toString().c_str(),mirrorDisplayId,
                             uniqueId.c_str(),
                             physicalPort ? ftl::to_string(*physicalPort).c_str() : "<none>",
                             static_cast<int>(orientation), logicalLeft, logicalTop, logicalRight,

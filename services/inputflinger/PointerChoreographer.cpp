@@ -29,6 +29,9 @@
 #include <unordered_set>
 
 #include "PointerChoreographer.h"
+//-----rk-code----
+#include <cutils/properties.h>
+//----------------
 
 #define INDENT "  "
 #define INDENT2 "    "
@@ -256,6 +259,36 @@ NotifyMotionArgs PointerChoreographer::processMouseEventLocked(const NotifyMotio
         // This is a relative mouse, so move the cursor by the specified amount.
         processPointerDeviceMotionEventLocked(/*byref*/ newArgs, /*byref*/ pc);
     }
+
+    //-----rk-code----
+    char mMousePresentation[PROPERTY_VALUE_MAX] = {0};
+    property_get("sys.mouse.presentation", mMousePresentation, "0");
+    if (strcmp(mMousePresentation, "1") == 0) {
+        if (const auto viewport = findViewportByIdLocked(mCurrentMouseDisplayId); viewport) {
+            const auto position = pc.getPosition();
+            const float x = position.x;
+            const float y = position.y;
+            const FloatRect bounds{
+            static_cast<float>(viewport->logicalLeft),
+            static_cast<float>(viewport->logicalTop),
+            static_cast<float>(viewport->logicalRight - 1),
+            static_cast<float>(viewport->logicalBottom - 1),
+            };
+            if (x == bounds.left || x == bounds.right || y == bounds.top || y == bounds.bottom) {
+                ui::LogicalDisplayId newDisplayId = changeMouseDisplayId();
+                if (args.displayId != newDisplayId) {
+                    PointerDisplayChange pointerDisplayChange;
+                    mCurrentMouseDisplayId = newDisplayId;
+                    pointerDisplayChange = updatePointerControllersLocked();
+                    notifyPointerDisplayChange(pointerDisplayChange, mPolicy);
+                    newArgs.displayId = newDisplayId;
+                    return newArgs;
+                }
+            }
+        }
+    }
+    //-------------
+
     // Note displayId may have changed if the cursor moved to a different display
     if (canUnfadeOnDisplay(newArgs.displayId)) {
         pc.unfade(PointerControllerInterface::Transition::IMMEDIATE);
@@ -665,6 +698,14 @@ const DisplayViewport* PointerChoreographer::findViewportByIdLocked(
 
 ui::LogicalDisplayId PointerChoreographer::getTargetMouseDisplayLocked(
         ui::LogicalDisplayId associatedDisplayId) const {
+    //-----rk-code----
+    char mMousePresentation[PROPERTY_VALUE_MAX] = {0};
+    property_get("sys.mouse.presentation", mMousePresentation, "0");
+    if (strcmp(mMousePresentation, "1") == 0) {
+        return mCurrentMouseDisplayId;
+    }
+    //------------
+
     if (!InputFlags::connectedDisplaysCursorAndAssociatedDisplayCursorBugfixEnabled()) {
         if (associatedDisplayId.isValid()) {
             return associatedDisplayId;
@@ -1115,4 +1156,37 @@ void PointerChoreographer::PointerChoreographerDisplayInfoListener::
     mPointerChoreographer = nullptr;
 }
 
+//-----rk-code----
+ui::LogicalDisplayId PointerChoreographer::changeMouseDisplayId() const {
+    std::vector<DisplayViewport> viewports;
+    const auto currentViewport = findViewportByIdLocked(mCurrentMouseDisplayId);
+    if (!currentViewport) {
+        return mCurrentMouseDisplayId;
+    }
+    for (auto& viewport : mViewports) {
+        if (viewport.mirrorDisplayId!= currentViewport->mirrorDisplayId) {
+            viewports.push_back(viewport);
+        }
+    }
+    std::sort(viewports.begin(), viewports.end(), [](const DisplayViewport& lhs, const DisplayViewport& rhs) {
+        return lhs.mirrorDisplayId < rhs.mirrorDisplayId;
+    });
+    if(viewports.empty()) {
+        return mCurrentMouseDisplayId;
+    }
+    if(viewports.size() == 1) {
+        return viewports[0].displayId;
+
+    }
+    if(viewports.back().mirrorDisplayId <= currentViewport->mirrorDisplayId) {
+        return viewports[0].displayId;
+    }
+    for(const auto& viewport : viewports) {
+        if(viewport.mirrorDisplayId > currentViewport->mirrorDisplayId) {
+            return viewport.displayId;
+        }
+    }
+    return mCurrentMouseDisplayId;
+}
+//-------------
 } // namespace android

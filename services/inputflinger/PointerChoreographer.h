@@ -247,6 +247,10 @@ private:
     std::set<ui::LogicalDisplayId /*displayId*/> mDisplaysWithPointersHidden;
     ui::LogicalDisplayId mCurrentFocusedDisplay GUARDED_BY(getLock());
 
+    //--------rk-code---------
+    ui::LogicalDisplayId changeMouseDisplayId() const REQUIRES(getLock());
+    //------------------------
+  
 protected:
     using WindowListenerRegisterConsumer = std::function<std::vector<gui::WindowInfo>(
             const sp<android::gui::WindowInfosListener>&)>;
