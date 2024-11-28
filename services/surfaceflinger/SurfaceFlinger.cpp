@@ -376,6 +376,8 @@ const String16 sCaptureBlackoutContent("android.permission.CAPTURE_BLACKOUT_CONT
 const String16 sInternalSystemWindow("android.permission.INTERNAL_SYSTEM_WINDOW");
 const String16 sWakeupSurfaceFlinger("android.permission.WAKEUP_SURFACE_FLINGER");
 
+static RK_SfFeatureFlags mRKSfFeatureFlags;
+
 // ---------------------------------------------------------------------------
 int64_t SurfaceFlinger::dispSyncPresentTimeOffset;
 bool SurfaceFlinger::useHwcForRgbToYuv;
@@ -8646,15 +8648,15 @@ std::vector<std::pair<Layer*, LayerFE*>> SurfaceFlinger::moveSnapshotsToComposit
                                                 "Couldnt find layer object for %s",
                                                 snapshot->getDebugString().c_str());
                 auto& legacyLayer = it->second;
-#if (RK_NV12_10_TO_P010_BY_NEON | RK_NV12_10_TO_NV12_BY_NEON | RK_NV12_10_TO_NV12_BY_RGA)
+                if(mRKSfFeatureFlags.Nv15CvtFunc() != RK_SfFeatureFlags::RkNv15CvtFunc::RK_NV15_BYPASS){
 #ifndef HAL_PIXEL_FORMAT_YCrCb_NV12_10
-#define HAL_PIXEL_FORMAT_YCrCb_NV12_10 0x17
+                    const int HAL_PIXEL_FORMAT_YCrCb_NV12_10 = 0x17;
 #endif
                     if(legacyLayer->hasBufferInFormat(HAL_PIXEL_FORMAT_YCrCb_NV12_10)){
                             snapshot->mRenderEngineWapper = std::make_shared<surfaceflinger::frontend::RenderEngineWapper>
                                                                         (getRenderEngine());
                     }
-#endif
+                }
                 sp<LayerFE> layerFE = legacyLayer->getCompositionEngineLayerFE(snapshot->path);
                 snapshot->fps = getLayerFramerate(currentTime, snapshot->sequence);
                 layerFE->mSnapshot = std::move(snapshot);

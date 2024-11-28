@@ -29,10 +29,11 @@
 #include <ui/GraphicBuffer.h>
 #include <gralloctypes/Gralloc4.h>
 
-#if RK_NV12_10_TO_NV12_BY_RGA
-// Use im2d api
+//RK code: Use im2d api for NV15 conversion
 #include <im2d.hpp>
-#endif
+//RK code: Use rkx api for NV15 conversion
+#include <dlfcn.h>
+
 
 #include "LayerFE.h"
 #include "SurfaceFlinger.h"
@@ -105,265 +106,278 @@ bool LayerFE::onPreComposition(bool) {
     return mSnapshot->hasReadyFrame;
 }
 
+static RK_SfFeatureFlags mRKSfFeatureFlags;
+struct Rk_Nv15CvtFunctions{
+  public:
+    static const int HAL_PIXEL_FORMAT_YCrCb_NV12_ = 0x15;
+    static const int HAL_PIXEL_FORMAT_YCrCb_NV12_10_ = 0x17;
+    static const int MAX_DST_BUFFER_NUM_=2;
+    static constexpr const char RK_XXX_PATH_P010_[] = "/system/lib64/librockchipxxx.so";
+    static constexpr const char RK_XXX_PATH_NV12_[] = "/system/lib/librockchipxxx.so";
 
-#if RK_NV12_10_TO_NV12_BY_RGA
-#define HAL_PIXEL_FORMAT_YCrCb_NV12 0x15
-#define HAL_PIXEL_FORMAT_YCrCb_NV12_10 0x17
+    template <typename T>
+    inline static T ALIGN(T value, T base) {
+        return (((value) + ((base)-1)) & ~((base)-1));
+    }
+    template <typename T>
+    inline static T ALIGN_DOWN(T value, T base) {
+        return (value & (~(base - 1)));
+    }
 
-#define MAX_DST_BUFFER_NUM  2
-sp<GraphicBuffer> dstBufferRGA[MAX_DST_BUFFER_NUM];
-#define yuvTexUsage GraphicBuffer::USAGE_HW_TEXTURE /*| HDRUSAGE*/
-#define yuvTexFormat HAL_PIXEL_FORMAT_YCrCb_NV12
-#define ALIGN(val, align) (((val) + ((align) - 1)) & ~((align) - 1))
-#define ALIGN_DOWN(value, base)        (value & (~(base-1)))
-#define REQUIRE_ALIGN 16
+    const sp<GraphicBuffer> & compatible_rk_nv12_10_format(const sp<GraphicBuffer>& srcBuffer, const Rect& rect) {
+        if(!bInit_){
+            Init();
+        }
 
-const sp<GraphicBuffer> & rgaCopyBit(sp<GraphicBuffer> src_buf, const Rect& rect)
-{
-    ATRACE_CALL();
-    int ret = 0;
-    rga_buffer_t src;
-    rga_buffer_t dst;
-    rga_buffer_t pat;
-    im_rect src_rect;
-    im_rect dst_rect;
-    im_rect pat_rect;
+        if(cvtFunc == RK_SfFeatureFlags::RkNv15CvtFunc::RK_NV15_TO_NV12_BY_RGA){
+            return rgaCopyBit(srcBuffer,rect);
+        }
+        
+        int yuvIndex ;
+        yuvcnt ++;
+        yuvIndex = yuvcnt % MAX_DST_BUFFER_NUM_;
 
-    memset(&src, 0, sizeof(rga_buffer_t));
-    memset(&dst, 0, sizeof(rga_buffer_t));
-    memset(&pat, 0, sizeof(rga_buffer_t));
-    memset(&src_rect, 0, sizeof(im_rect));
-    memset(&dst_rect, 0, sizeof(im_rect));
-    memset(&pat_rect, 0, sizeof(im_rect));
-
-    dst_rect.x = src_rect.x = rect.left;
-	dst_rect.y = src_rect.y = rect.top;
-	dst_rect.width  = src_rect.width  = rect.right - rect.left;
-	dst_rect.height = src_rect.height = rect.bottom -  rect.top;
-
-    uint32_t src_w = src_buf->getWidth();
-    uint32_t src_stride = 0;
-    uint32_t src_hstride = 0;
-    auto& mapper = GraphicBufferMapper::get();
-    std::vector<ui::PlaneLayout> plane_layouts;
-    mapper.getPlaneLayouts(src_buf->handle, &plane_layouts);
-    for (const auto&plane_layout : plane_layouts) {
-        for (const auto& plane_layout_component : plane_layout.components) {
-            auto type = static_cast<aidl::android::hardware::graphics::common::PlaneLayoutComponentType>
-                                                                    (plane_layout_component.type.value);
-            if(type == aidl::android::hardware::graphics::common::PlaneLayoutComponentType::Y){
-                src_stride = static_cast<uint32_t>(plane_layout.strideInBytes);
-                break;
+        uint32_t src_w = srcBuffer->getWidth();
+        uint32_t src_stride = 0;
+        uint32_t src_hstride = 0;
+        auto& mapper = GraphicBufferMapper::get();
+        std::vector<ui::PlaneLayout> plane_layouts;
+        mapper.getPlaneLayouts(srcBuffer->handle, &plane_layouts);
+        for (const auto&plane_layout : plane_layouts) {
+            for (const auto& plane_layout_component : plane_layout.components) {
+                auto type = static_cast<aidl::android::hardware::graphics::common::PlaneLayoutComponentType>
+                                                                        (plane_layout_component.type.value);
+                if(type == aidl::android::hardware::graphics::common::PlaneLayoutComponentType::Y){
+                    src_stride = static_cast<uint32_t>(plane_layout.strideInBytes);
+                    break;
+                }
             }
         }
-    }
-    src_hstride = static_cast<uint32_t>(plane_layouts[0].heightInSamples);
+        src_hstride = static_cast<uint32_t>(plane_layouts[0].heightInSamples);
 
-    uint32_t src_w_align = 0;
-    if (src_stride < (uint32_t)(ALIGN((int)src_w, REQUIRE_ALIGN) * 1.25)) {
-        uint32_t w_tmp = static_cast<uint32_t>(floor(static_cast<float>(src_stride) / 1.25));
-        src_w_align = (uint32_t)ALIGN_DOWN((int)w_tmp, REQUIRE_ALIGN);
-        ALOGW("nv12_10 Warning[%s,%d]: src_w=%d align_w=%d src_stride=%d!\n",
-                __FUNCTION__,__LINE__, src_w, src_w_align, src_stride);
-    } else {
-        src_w_align = (uint32_t)ALIGN((int)src_w, REQUIRE_ALIGN);
-    }
+        uint32_t src_w_align = 0;
+        if (src_stride < (uint32_t)(ALIGN((int)src_w, REQUIRE_ALIGN) * 1.25)) {
+            uint32_t w_tmp = static_cast<uint32_t>(floor(static_cast<float>(src_stride) / 1.25));
+            src_w_align = (uint32_t)ALIGN_DOWN((int)w_tmp, REQUIRE_ALIGN);
+            ALOGW("nv12_10 Warning[%s,%d]: src_w=%d align_w=%d src_stride=%d!\n",
+                    __FUNCTION__,__LINE__, src_w, src_w_align, src_stride);
+        } else {
+            src_w_align = (uint32_t)ALIGN((int)src_w, REQUIRE_ALIGN);
+        }
 
-    static int yuvcnt;
-    int yuvIndex = 0;
-    yuvcnt ++;
-    yuvIndex = yuvcnt % MAX_DST_BUFFER_NUM;
-    if((dstBufferRGA[yuvIndex] != NULL) &&
-        (src_w_align != dstBufferRGA[yuvIndex]->getWidth() ||
-        src_hstride != dstBufferRGA[yuvIndex]->getHeight())){
-        dstBufferRGA[yuvIndex] = NULL;
-    }
-    if(dstBufferRGA[yuvIndex] == NULL){
-        ALOGV("nv12_10[%s,%d]: src[w=%d,h=%d,ws=%d,hs=%d] dst:[w=%d,h=%d,f=0x%x,u:0x%x]\n",
-                                                    __FUNCTION__,__LINE__,
-                                                    src_w, src_buf->getHeight(),
-                                                    src_stride, src_hstride,
-                                                    dstBufferRGA[yuvIndex]->getWidth(),
-                                                    dstBufferRGA[yuvIndex]->getHeight(),
-                                                    yuvTexFormat, yuvTexUsage);
-        dstBufferRGA[yuvIndex] = new GraphicBuffer(src_w_align, src_hstride, yuvTexFormat, yuvTexUsage);
-    }
+        if ((dstBufferCache[yuvIndex] != NULL) &&
+            (dstBufferCache[yuvIndex]->getWidth() != src_w_align ||
+            dstBufferCache[yuvIndex]->getHeight() != src_hstride)) {
+            dstBufferCache[yuvIndex] = NULL;
+        }
+        if (dstBufferCache[yuvIndex] == NULL) {
+            dstBufferCache[yuvIndex] = sp<GraphicBuffer>::make(src_w_align, src_hstride, dstBufferFormat, dstBufferUsage);
+            ALOGV("nv12_10[%s,%d]: src[w=%d,h=%d,ws=%d,hs=%d] dst:[w=%d,h=%d,f=0x%x,u:0x%" PRIx32"]\n",
+                                                        __FUNCTION__,__LINE__,
+                                                        src_w, srcBuffer->getHeight(),
+                                                        src_stride, src_hstride,
+                                                        dstBufferCache[yuvIndex]->getWidth(),
+                                                        dstBufferCache[yuvIndex]->getHeight(),
+                                                        dstBufferFormat, dstBufferUsage);
+        }
 
-    src = wrapbuffer_GraphicBuffer(src_buf);
-    src.wstride = (int)src_stride;
-    src.hstride = (int)src_hstride;
-    dst = wrapbuffer_GraphicBuffer(dstBufferRGA[yuvIndex]);
-    dst.wstride = (int)src_w_align;
-    dst.hstride = (int)src_hstride;
+        void *src_vaddr;
+        void *dst_vaddr;
+        srcBuffer->lock(GRALLOC_USAGE_SW_READ_OFTEN, &src_vaddr);
+        dstBufferCache[yuvIndex]->lock(GRALLOC_USAGE_SW_WRITE_OFTEN|GRALLOC_USAGE_SW_READ_OFTEN, &dst_vaddr);
 
-    ret = improcess(src, dst, pat, src_rect, dst_rect, pat_rect, 0);
-    if (ret != IM_STATUS_SUCCESS) {
-        ALOGE("nv12_10: RGA run fail! yuvIndex=%d src[x=%d,y=%d,w=%d,h=%d,ws=%d,hs=%d,format=0x%x], "
-                                "dst[x=%d,y=%d,w=%d,h=%d,ws=%d,hs=%d,format=0x%x]\n",
-                                yuvIndex, src_rect.x, src_rect.y, src_rect.width, src_rect.height,
-                                src.wstride, src.hstride, src_buf->getPixelFormat(),
-                                dst_rect.x, dst_rect.y, dst_rect.width, dst_rect.height,
-                                dst.wstride, dst.hstride, dstBufferRGA[yuvIndex]->getPixelFormat());
-        ALOGE("nv12_10: RGA running failed, %s\n", imStrError((IM_STATUS)ret));
+        if(cvtFunc == RK_SfFeatureFlags::RkNv15CvtFunc::RK_NV15_TO_P010_BY_NEON){
+            memcpy_to_p010(src_vaddr, dst_vaddr, (int)src_w_align, (int)src_hstride, (int)src_stride);
+        }else if(cvtFunc == RK_SfFeatureFlags::RkNv15CvtFunc::RK_NV15_TO_NV12_BY_NEON){
+            memcpy_to_NV12(src_vaddr, dst_vaddr, (int)src_w_align, (int)src_hstride, (int)src_stride);
+        }
+
+        srcBuffer->unlock();
+        dstBufferCache[yuvIndex]->unlock();
+
+        return dstBufferCache[yuvIndex];
     }
 
-    return dstBufferRGA[yuvIndex];
-}
+  private:
 
-#endif
+    typedef void (*__rockchipxxx)(uint8_t *src, uint8_t *dst, int w, int h, int srcStride, int dstStride, int area);
 
-#if (RK_NV12_10_TO_P010_BY_NEON | RK_NV12_10_TO_NV12_BY_NEON)
+    int yuvcnt = 0;//for buffer counting
+    sp<GraphicBuffer> dstBufferCache[MAX_DST_BUFFER_NUM_];
+    bool bInit_ = false;
 
-#define HAL_PIXEL_FORMAT_YCrCb_NV12 0x15
-#define HAL_PIXEL_FORMAT_YCrCb_NV12_10 0x17
-//#define HAL_PIXEL_FORMAT_YCBCR_P010 0x36
+    //Runtime informations
+    uint32_t dstBufferUsage = GraphicBuffer::USAGE_HW_TEXTURE;
+    int dstBufferFormat = HAL_PIXEL_FORMAT_YCrCb_NV12_;
+    int REQUIRE_ALIGN = 16;
+    RK_SfFeatureFlags::RkNv15CvtFunc cvtFunc = RK_SfFeatureFlags::RkNv15CvtFunc::RK_NV15_TO_NV12_BY_RGA;
 
-#define ALIGN(val, align) (((val) + ((align) - 1)) & ~((align) - 1))
-#define ALIGN_DOWN(value, base)        (value & (~(base-1)))
-
-#define MAX_DST_BUFFER_NUM  2
-sp<GraphicBuffer> dstBufferCache[MAX_DST_BUFFER_NUM];
-
-#include <dlfcn.h>
-typedef unsigned char u8;
-typedef unsigned short u16;
-typedef unsigned int u32;
-typedef signed char s8;
-typedef signed short s16;
-typedef signed int s32;
-
-typedef void (*__rockchipxxx)(u8 *src, u8 *dst, int w, int h, int srcStride, int dstStride, int area);
-
-#if RK_NV12_10_TO_P010_BY_NEON
-#define RK_XXX_PATH         "/system/lib64/librockchipxxx.so"
-#define dstBufferFormat  HAL_PIXEL_FORMAT_YCBCR_P010  //HAL_PIXEL_FORMAT_YCrCb_NV12_10
-#define dstBufferUsage  GraphicBuffer::USAGE_HW_TEXTURE | GraphicBuffer::USAGE_SW_READ_OFTEN | GraphicBuffer::USAGE_SW_WRITE_OFTEN
-#define REQUIRE_ALIGN 64
-
-void memcpy_to_p010(void * src_vaddr, void *dst_vaddr, int w, int h, int src_stride) {
-    static void* dso = NULL;
-    static __rockchipxxx rockchipxxx = NULL;
-
-    if (dso == NULL) {
-        dso = dlopen(RK_XXX_PATH, RTLD_NOW | RTLD_LOCAL);
-    }
-    if (dso == 0) {
-        ALOGE("nv12_10: can't not find %s ! error=%s \n",RK_XXX_PATH,dlerror());
-        return ;
+    void Init(){
+        cvtFunc = mRKSfFeatureFlags.Nv15CvtFunc();
+        switch (cvtFunc)
+        {
+        case RK_SfFeatureFlags::RkNv15CvtFunc::RK_NV15_TO_NV12_BY_RGA:
+            dstBufferUsage = GraphicBuffer::USAGE_HW_TEXTURE;
+            dstBufferFormat = HAL_PIXEL_FORMAT_YCrCb_NV12_;
+            REQUIRE_ALIGN = 16;
+            break;
+        case RK_SfFeatureFlags::RkNv15CvtFunc::RK_NV15_TO_P010_BY_NEON:
+            dstBufferUsage = GraphicBuffer::USAGE_HW_TEXTURE | GraphicBuffer::USAGE_SW_READ_OFTEN | GraphicBuffer::USAGE_SW_WRITE_OFTEN;
+            dstBufferFormat = HAL_PIXEL_FORMAT_YCBCR_P010;
+            REQUIRE_ALIGN = 64;
+            break;
+        case RK_SfFeatureFlags::RkNv15CvtFunc::RK_NV15_TO_NV12_BY_NEON:
+            dstBufferUsage = GraphicBuffer::USAGE_HW_TEXTURE | GraphicBuffer::USAGE_SW_READ_OFTEN | GraphicBuffer::USAGE_SW_WRITE_OFTEN;
+            dstBufferFormat = HAL_PIXEL_FORMAT_YCrCb_NV12_;
+            REQUIRE_ALIGN = 32;
+            break;
+        default:
+            dstBufferUsage = GraphicBuffer::USAGE_HW_TEXTURE;
+            dstBufferFormat = HAL_PIXEL_FORMAT_YCrCb_NV12_;
+            REQUIRE_ALIGN = 16;
+            break;
+        }
+        bInit_ = true;
     }
 
-    if (rockchipxxx == NULL) {
-        rockchipxxx = (__rockchipxxx)dlsym(dso, "_Z11rockchipxxxPhS_iiiii");
-    }
-    if (rockchipxxx == NULL) {
-        ALOGE("nv12_10: can't not find target function in %s ! \n",RK_XXX_PATH);
-        dlclose(dso);
-        return ;
-    }
+    const sp<GraphicBuffer> & rgaCopyBit(sp<GraphicBuffer> src_buf, const Rect& rect){
 
-    rockchipxxx((u8*)src_vaddr, (u8*)dst_vaddr, w, h, src_stride, w * 2, 0);
-}
-#endif
+        int ret = 0;
+        rga_buffer_t src;
+        rga_buffer_t dst;
+        rga_buffer_t pat;
+        im_rect src_rect;
+        im_rect dst_rect;
+        im_rect pat_rect;
 
-#if RK_NV12_10_TO_NV12_BY_NEON
-#define RK_XXX_PATH         "/system/lib/librockchipxxx.so"
-#define dstBufferFormat  HAL_PIXEL_FORMAT_YCrCb_NV12  //HAL_PIXEL_FORMAT_YCrCb_NV12_10
-#define dstBufferUsage  GraphicBuffer::USAGE_HW_TEXTURE | GraphicBuffer::USAGE_SW_READ_OFTEN | GraphicBuffer::USAGE_SW_WRITE_OFTEN
-#define REQUIRE_ALIGN 32
+        memset(&src, 0, sizeof(rga_buffer_t));
+        memset(&dst, 0, sizeof(rga_buffer_t));
+        memset(&pat, 0, sizeof(rga_buffer_t));
+        memset(&src_rect, 0, sizeof(im_rect));
+        memset(&dst_rect, 0, sizeof(im_rect));
+        memset(&pat_rect, 0, sizeof(im_rect));
 
-void memcpy_to_NV12(void * src_vaddr, void *dst_vaddr, int w, int h, int src_stride) {
-    ATRACE_CALL();
-    static void* dso = NULL;
-    static __rockchipxxx rockchipxxx = NULL;
-    if (dso == NULL)
-        dso = dlopen(RK_XXX_PATH, RTLD_NOW | RTLD_LOCAL);
-    if (dso == 0) {
-        ALOGE("nv12_10: can't not find %s ! error=%s \n",RK_XXX_PATH,dlerror());
-        return ;
-    }
+        dst_rect.x = src_rect.x = rect.left;
+        dst_rect.y = src_rect.y = rect.top;
+        dst_rect.width  = src_rect.width  = rect.right - rect.left;
+        dst_rect.height = src_rect.height = rect.bottom -  rect.top;
 
-    if (rockchipxxx == NULL)
-        rockchipxxx = (__rockchipxxx)dlsym(dso, "_Z15rockchipxxx3288PhS_iiiii");
-    if (rockchipxxx == NULL) {
-        ALOGE("nv12_10: can't not find target function in %s ! \n",RK_XXX_PATH);
-        dlclose(dso);
-        return ;
-    }
-
-    rockchipxxx((u8*)src_vaddr, (u8*)dst_vaddr, w, h, src_stride, w, 0);
-}
-#endif
-
-const sp<GraphicBuffer> & compatible_rk_nv12_10_format(const sp<GraphicBuffer>& srcBuffer) {
-    static int yuvcnt;
-    int yuvIndex ;
-    yuvcnt ++;
-    yuvIndex = yuvcnt % MAX_DST_BUFFER_NUM;
-
-    uint32_t src_w = srcBuffer->getWidth();
-    uint32_t src_stride = 0;
-    uint32_t src_hstride = 0;
-    auto& mapper = GraphicBufferMapper::get();
-    std::vector<ui::PlaneLayout> plane_layouts;
-    mapper.getPlaneLayouts(srcBuffer->handle, &plane_layouts);
-    for (const auto&plane_layout : plane_layouts) {
-        for (const auto& plane_layout_component : plane_layout.components) {
-            auto type = static_cast<aidl::android::hardware::graphics::common::PlaneLayoutComponentType>
-                                                                    (plane_layout_component.type.value);
-            if(type == aidl::android::hardware::graphics::common::PlaneLayoutComponentType::Y){
-                src_stride = static_cast<uint32_t>(plane_layout.strideInBytes);
-                break;
+        uint32_t src_w = src_buf->getWidth();
+        uint32_t src_stride = 0;
+        uint32_t src_hstride = 0;
+        auto& mapper = GraphicBufferMapper::get();
+        std::vector<ui::PlaneLayout> plane_layouts;
+        mapper.getPlaneLayouts(src_buf->handle, &plane_layouts);
+        for (const auto&plane_layout : plane_layouts) {
+            for (const auto& plane_layout_component : plane_layout.components) {
+                auto type = static_cast<aidl::android::hardware::graphics::common::PlaneLayoutComponentType>
+                                                                        (plane_layout_component.type.value);
+                if(type == aidl::android::hardware::graphics::common::PlaneLayoutComponentType::Y){
+                    src_stride = static_cast<uint32_t>(plane_layout.strideInBytes);
+                    break;
+                }
             }
         }
+        src_hstride = static_cast<uint32_t>(plane_layouts[0].heightInSamples);
+
+        uint32_t src_w_align = 0;
+        if (src_stride < (uint32_t)(ALIGN((int)src_w, REQUIRE_ALIGN) * 1.25)) {
+            uint32_t w_tmp = static_cast<uint32_t>(floor(static_cast<float>(src_stride) / 1.25));
+            src_w_align = (uint32_t)ALIGN_DOWN((int)w_tmp, REQUIRE_ALIGN);
+            ALOGW("nv12_10 Warning[%s,%d]: src_w=%d align_w=%d src_stride=%d!\n",
+                    __FUNCTION__,__LINE__, src_w, src_w_align, src_stride);
+        } else {
+            src_w_align = (uint32_t)ALIGN((int)src_w, REQUIRE_ALIGN);
+        }
+
+        int yuvIndex = 0;
+        yuvcnt ++;
+        yuvIndex = yuvcnt % MAX_DST_BUFFER_NUM_;
+        if((dstBufferCache[yuvIndex] != NULL) &&
+            (src_w_align != dstBufferCache[yuvIndex]->getWidth() ||
+            src_hstride != dstBufferCache[yuvIndex]->getHeight())){
+            dstBufferCache[yuvIndex] = NULL;
+        }
+        if(dstBufferCache[yuvIndex] == NULL){
+            ALOGV("nv12_10[%s,%d]: src[w=%d,h=%d,ws=%d,hs=%d] dst:[w=%d,h=%d,f=0x%x,u:0x%" PRIx32"]\n",
+                                                        __FUNCTION__,__LINE__,
+                                                        src_w, src_buf->getHeight(),
+                                                        src_stride, src_hstride,
+                                                        dstBufferCache[yuvIndex]->getWidth(),
+                                                        dstBufferCache[yuvIndex]->getHeight(),
+                                                        dstBufferFormat, dstBufferUsage);
+            dstBufferCache[yuvIndex] = sp<GraphicBuffer>::make(src_w_align, src_hstride, dstBufferFormat, dstBufferUsage);
+        }
+
+        src = wrapbuffer_GraphicBuffer(src_buf);
+        src.wstride = (int)src_stride;
+        src.hstride = (int)src_hstride;
+        dst = wrapbuffer_GraphicBuffer(dstBufferCache[yuvIndex]);
+        dst.wstride = (int)src_w_align;
+        dst.hstride = (int)src_hstride;
+
+        ret = improcess(src, dst, pat, src_rect, dst_rect, pat_rect, 0);
+        if (ret != IM_STATUS_SUCCESS) {
+            ALOGE("nv12_10: RGA run fail! yuvIndex=%d src[x=%d,y=%d,w=%d,h=%d,ws=%d,hs=%d,format=0x%x], "
+                                    "dst[x=%d,y=%d,w=%d,h=%d,ws=%d,hs=%d,format=0x%x]\n",
+                                    yuvIndex, src_rect.x, src_rect.y, src_rect.width, src_rect.height,
+                                    src.wstride, src.hstride, src_buf->getPixelFormat(),
+                                    dst_rect.x, dst_rect.y, dst_rect.width, dst_rect.height,
+                                    dst.wstride, dst.hstride, dstBufferCache[yuvIndex]->getPixelFormat());
+            ALOGE("nv12_10: RGA running failed, %s\n", imStrError((IM_STATUS)ret));
+        }
+
+        return dstBufferCache[yuvIndex];
     }
-    src_hstride = static_cast<uint32_t>(plane_layouts[0].heightInSamples);
 
-    uint32_t src_w_align = 0;
-    if (src_stride < (uint32_t)(ALIGN((int)src_w, REQUIRE_ALIGN) * 1.25)) {
-        uint32_t w_tmp = static_cast<uint32_t>(floor(static_cast<float>(src_stride) / 1.25));
-        src_w_align = (uint32_t)ALIGN_DOWN((int)w_tmp, REQUIRE_ALIGN);
-        ALOGW("nv12_10 Warning[%s,%d]: src_w=%d align_w=%d src_stride=%d!\n",
-                __FUNCTION__,__LINE__, src_w, src_w_align, src_stride);
-    } else {
-        src_w_align = (uint32_t)ALIGN((int)src_w, REQUIRE_ALIGN);
+    void memcpy_to_p010(void * src_vaddr, void *dst_vaddr, int w, int h, int src_stride) {
+        static void* dso = NULL;
+        static __rockchipxxx rockchipxxx = NULL;
+
+        if (dso == NULL) {
+            dso = dlopen(RK_XXX_PATH_P010_, RTLD_NOW | RTLD_LOCAL);
+        }
+        if (dso == 0) {
+            ALOGE("nv12_10: can't not find %s ! error=%s \n",RK_XXX_PATH_P010_,dlerror());
+            return ;
+        }
+
+        if (rockchipxxx == NULL) {
+            rockchipxxx = (__rockchipxxx)dlsym(dso, "_Z11rockchipxxxPhS_iiiii");
+        }
+        if (rockchipxxx == NULL) {
+            ALOGE("nv12_10: can't not find target function in %s ! \n",RK_XXX_PATH_P010_);
+            dlclose(dso);
+            return ;
+        }
+
+        rockchipxxx((uint8_t*)src_vaddr, (uint8_t*)dst_vaddr, w, h, src_stride, w * 2, 0);
     }
 
-    if ((dstBufferCache[yuvIndex] != NULL) &&
-        (dstBufferCache[yuvIndex]->getWidth() != src_w_align ||
-        dstBufferCache[yuvIndex]->getHeight() != src_hstride)) {
-        dstBufferCache[yuvIndex] = NULL;
+    void memcpy_to_NV12(void * src_vaddr, void *dst_vaddr, int w, int h, int src_stride) {
+
+        static void* dso = NULL;
+        static __rockchipxxx rockchipxxx = NULL;
+        if (dso == NULL)
+            dso = dlopen(RK_XXX_PATH_NV12_, RTLD_NOW | RTLD_LOCAL);
+        if (dso == 0) {
+            ALOGE("nv12_10: can't not find %s ! error=%s \n",RK_XXX_PATH_NV12_,dlerror());
+            return ;
+        }
+
+        if (rockchipxxx == NULL)
+            rockchipxxx = (__rockchipxxx)dlsym(dso, "_Z15rockchipxxx3288PhS_iiiii");
+        if (rockchipxxx == NULL) {
+            ALOGE("nv12_10: can't not find target function in %s ! \n",RK_XXX_PATH_NV12_);
+            dlclose(dso);
+            return ;
+        }
+
+        rockchipxxx((uint8_t*)src_vaddr, (uint8_t*)dst_vaddr, w, h, src_stride, w, 0);
     }
-    if (dstBufferCache[yuvIndex] == NULL) {
-        dstBufferCache[yuvIndex] = new GraphicBuffer(src_w_align, src_hstride, dstBufferFormat, dstBufferUsage);
-        ALOGV("nv12_10[%s,%d]: src[w=%d,h=%d,ws=%d,hs=%d] dst:[w=%d,h=%d,f=0x%x,u:0x%x]\n",
-                                                    __FUNCTION__,__LINE__,
-                                                    src_w, srcBuffer->getHeight(),
-                                                    src_stride, src_hstride,
-                                                    dstBufferCache[yuvIndex]->getWidth(),
-                                                    dstBufferCache[yuvIndex]->getHeight(),
-                                                    dstBufferFormat, dstBufferUsage);
-    }
 
-    void *src_vaddr;
-    void *dst_vaddr;
-    srcBuffer->lock(GRALLOC_USAGE_SW_READ_OFTEN, &src_vaddr);
-    dstBufferCache[yuvIndex]->lock(GRALLOC_USAGE_SW_WRITE_OFTEN|GRALLOC_USAGE_SW_READ_OFTEN, &dst_vaddr);
+}mRkNv15CvtFunctions_;
 
-#if RK_NV12_10_TO_P010_BY_NEON
-    memcpy_to_p010(src_vaddr, dst_vaddr, (int)src_w_align, (int)src_hstride, (int)src_stride);
-#endif
-
-#if RK_NV12_10_TO_NV12_BY_NEON
-    memcpy_to_NV12(src_vaddr, dst_vaddr, (int)src_w_align, (int)src_hstride, (int)src_stride);
-#endif
-
-    srcBuffer->unlock();
-    dstBufferCache[yuvIndex]->unlock();
-
-    return dstBufferCache[yuvIndex];
-}
-
-#endif
 
 std::optional<compositionengine::LayerFE::LayerSettings> LayerFE::prepareClientComposition(
         compositionengine::LayerFE::ClientCompositionTargetSettings& targetSettings) const {
@@ -511,19 +525,15 @@ void LayerFE::prepareBufferStateClientComposition(
     }
 
     layerSettings.source.buffer.buffer = mSnapshot->externalTexture;
-#if (RK_NV12_10_TO_P010_BY_NEON | RK_NV12_10_TO_NV12_BY_NEON | RK_NV12_10_TO_NV12_BY_RGA)
-    if (mSnapshot->externalTexture && mSnapshot->externalTexture->getPixelFormat() == HAL_PIXEL_FORMAT_YCrCb_NV12_10) {
-#if RK_NV12_10_TO_NV12_BY_RGA
-        const sp<GraphicBuffer> &dstGraphicBuffer = rgaCopyBit(mSnapshot->externalTexture->getBuffer(), mSnapshot->bufferSize);
-#else
-        const sp<GraphicBuffer> &dstGraphicBuffer = compatible_rk_nv12_10_format(mSnapshot->externalTexture->getBuffer());
-#endif
+
+    if (mRKSfFeatureFlags.Nv15CvtFunc()!=RK_SfFeatureFlags::RK_NV15_BYPASS && 
+        mSnapshot->externalTexture && mSnapshot->externalTexture->getPixelFormat() == Rk_Nv15CvtFunctions::HAL_PIXEL_FORMAT_YCrCb_NV12_10_) {
+        const sp<GraphicBuffer> &dstGraphicBuffer = mRkNv15CvtFunctions_.compatible_rk_nv12_10_format(mSnapshot->externalTexture->getBuffer(), mSnapshot->bufferSize);
         std::shared_ptr<renderengine::ExternalTexture> externalTexture = std::make_shared<renderengine::impl::ExternalTexture>(
                                                                     dstGraphicBuffer, mSnapshot->mRenderEngineWapper->mRenderEngine,
                                                                     renderengine::impl::ExternalTexture::Usage::READABLE);
         layerSettings.source.buffer.buffer = externalTexture;
     }
-#endif
 
     layerSettings.source.buffer.isOpaque = mSnapshot->contentOpaque;
     layerSettings.source.buffer.fence = mSnapshot->acquireFence;

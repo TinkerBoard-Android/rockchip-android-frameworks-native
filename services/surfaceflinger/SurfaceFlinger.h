@@ -34,6 +34,7 @@
 #include <common/trace.h>
 #include <cutils/atomic.h>
 #include <cutils/compiler.h>
+#include <cutils/properties.h>
 #include <ftl/algorithm.h>
 #include <ftl/future.h>
 #include <ftl/non_null.h>
@@ -200,6 +201,75 @@ enum class LatchUnsignaledConfig {
 };
 
 using DisplayColorSetting = compositionengine::OutputColorSetting;
+
+//RK Code begin-----
+class RK_SfFeatureFlags{
+    public:
+        enum RkNv15CvtFunc{
+            RK_NV15_BYPASS = 0,
+            RK_NV15_TO_P010_BY_NEON,
+            RK_NV15_TO_NV12_BY_NEON,
+            RK_NV15_TO_NV12_BY_RGA,
+        };
+        inline bool DisableVirtualDispAfbc(){
+            if(!bInit_){
+                Init();
+            }
+            return bDisableVirtualDispAfbc;
+        }
+        inline bool VirtualDispUseNoAfbc(){
+            if(!bInit_){
+                Init();
+            }
+            return bVirtualDispUseNoAfbc;
+        }
+        inline RkNv15CvtFunc Nv15CvtFunc(){
+            if(!bInit_){
+                Init();
+            }
+            return eNv15CvtFunc;
+        }
+    private:
+        bool bInit_ = false;
+        bool bDisableVirtualDispAfbc = false;
+        bool bVirtualDispUseNoAfbc = false;
+        RkNv15CvtFunc eNv15CvtFunc = RK_NV15_BYPASS;
+        void Init(){
+            char value[PROPERTY_VALUE_MAX] = "";
+            //目前RK支持Android15平台均使用Gralloc4，
+            //bVirtualDispUseNoAfbc默认开启
+            //NV15默认bypass，针对有需要的平台按需开启
+
+            property_get("ro.board.platform", value, "");
+            bDisableVirtualDispAfbc = false;
+            bVirtualDispUseNoAfbc = true;
+            eNv15CvtFunc = RK_NV15_BYPASS;
+
+            if(strcmp(value,"rk356x") == 0){
+                bVirtualDispUseNoAfbc = true;
+                eNv15CvtFunc = RK_NV15_BYPASS;
+            }else if(strcmp(value,"rk3562") == 0){
+                bVirtualDispUseNoAfbc = true;
+                eNv15CvtFunc = RK_NV15_BYPASS;
+            }else if(strcmp(value,"rk3399") == 0){
+                bVirtualDispUseNoAfbc = true;
+                bDisableVirtualDispAfbc = true;
+                eNv15CvtFunc = RK_NV15_TO_P010_BY_NEON;
+            }else if(strcmp(value,"rk3326") == 0){
+                bVirtualDispUseNoAfbc = true;
+                eNv15CvtFunc = RK_NV15_BYPASS;
+            }else if(strcmp(value,"rk3576") == 0){
+                bVirtualDispUseNoAfbc = true;
+                eNv15CvtFunc = RK_NV15_BYPASS;
+            }else if(strcmp(value,"rk3588") == 0){
+                bVirtualDispUseNoAfbc = true;
+                eNv15CvtFunc = RK_NV15_BYPASS;
+            }
+            bInit_ = true;
+        }
+
+};
+//RK code End---
 
 class SurfaceFlinger : public BnSurfaceComposer,
                        public PriorityDumper,

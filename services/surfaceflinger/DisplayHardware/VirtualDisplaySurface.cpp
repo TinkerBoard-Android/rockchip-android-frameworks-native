@@ -47,14 +47,10 @@
 
 namespace android {
 
-#if 1
-/*
-    Gralloc 4.0 中, 表征 "调用 alloc() 的 client 要求分配的 buffer 不是 AFBC 格式".
+/* Gralloc 4.0 中, 表征 "调用 alloc() 的 client 要求分配的 buffer 不是 AFBC 格式".
 */
-#define MALI_GRALLOC_USAGE_NO_AFBC (1ULL << 29)
-#else
-#define MALI_GRALLOC_USAGE_NO_AFBC (0)
-#endif
+static RK_SfFeatureFlags mRKSfFeatureFlags;
+#define MALI_GRALLOC_USAGE_NO_AFBC (mRKSfFeatureFlags.VirtualDispUseNoAfbc()? (1ULL<<29) : 0ULL)
 
 VirtualDisplaySurface::VirtualDisplaySurface(HWComposer& hwc,
                                              VirtualDisplayIdVariant virtualIdVariant,
@@ -388,7 +384,8 @@ status_t VirtualDisplaySurface::dequeueBuffer(int* pslot, sp<Fence>* fence, uint
                                               PixelFormat format, uint64_t usage,
                                               uint64_t* outBufferAge,
                                               FrameEventHistoryDelta* outTimestamps) {
-    usage|=MALI_GRALLOC_USAGE_NO_AFBC;
+    if(mRKSfFeatureFlags.DisableVirtualDispAfbc())
+        usage|=MALI_GRALLOC_USAGE_NO_AFBC;
     if (isBackedByGpu()) {
         return mSource[SOURCE_SINK]->dequeueBuffer(pslot, fence, w, h, format, usage, outBufferAge,
                                                    outTimestamps);
