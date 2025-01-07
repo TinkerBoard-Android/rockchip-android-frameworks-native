@@ -139,10 +139,23 @@ sp<Surface> SurfaceControl::generateSurfaceLocked()
     uint32_t ignore;
     auto flags = mCreateFlags & (ISurfaceComposerClient::eCursorWindow |
                                  ISurfaceComposerClient::eOpaque);
-    mBbqChild = mClient->createSurface(String8::format("[BBQ] %s", mName.c_str()), 0, 0, mFormat,
-                                       flags, mHandle, {}, &ignore);
-    mBbq = sp<BLASTBufferQueue>::make("[BBQ] " + mName, /* updateDestinationFrame */ true);
-    mBbq->update(mBbqChild, mWidth, mHeight, mFormat);
+
+    //----------rk modify start----------
+    if (mDefaultBbqChildName.length() > 1) {
+        mBbqChild = mClient->createSurface(String8(mDefaultBbqChildName.c_str()),
+            0, 0, mFormat, flags, mHandle, {}, &ignore);
+    } else {
+        mBbqChild = mClient->createSurface(String8::format("[BBQ] %s", mName.c_str()), 0, 0, mFormat,
+            flags, mHandle, {}, &ignore);
+    }
+    if (mDefaultBbqName.length() > 1) {
+        mBbq = sp<BLASTBufferQueue>::make(mDefaultBbqName, true);
+        mBbq->update(mBbqChild, mWidth, mHeight, mFormat);
+    } else {
+        mBbq = sp<BLASTBufferQueue>::make("[BBQ] " + mName, /* updateDestinationFrame */ true);
+        mBbq->update(mBbqChild, mWidth, mHeight, mFormat);
+    }
+    //----------rk modify end----------
 
     // This surface is always consumed by SurfaceFlinger, so the
     // producerControlledByApp value doesn't matter; using false.
@@ -150,6 +163,16 @@ sp<Surface> SurfaceControl::generateSurfaceLocked()
 
     return mSurfaceData;
 }
+
+//----------rk code start----------
+void SurfaceControl::setDefaultBbqName(std::string defaultName) {
+    mDefaultBbqName = defaultName;
+}
+
+void SurfaceControl::setDefaultBbqChildName(std::string defaultName) {
+    mDefaultBbqChildName = defaultName;
+}
+//----------rk code end------------
 
 sp<Surface> SurfaceControl::getSurface()
 {

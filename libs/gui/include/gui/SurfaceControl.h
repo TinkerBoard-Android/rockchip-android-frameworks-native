@@ -32,6 +32,10 @@
 
 #include <math/vec3.h>
 
+//-----------------------rk code----------
+#include <string>
+//----------------------------------------
+
 namespace android {
 
 // ---------------------------------------------------------------------------
@@ -73,6 +77,11 @@ public:
 
     static status_t writeSurfaceToParcel(
             const sp<SurfaceControl>& control, Parcel* parcel);
+
+    //-----------------------rk code-----------
+    void setDefaultBbqName(std::string defaultName);
+    void setDefaultBbqChildName(std::string defaultName);
+    //-----------------------------------------
 
     sp<Surface> getSurface();
     sp<Surface> createSurface();
@@ -135,6 +144,11 @@ private:
     uint32_t mCreateFlags = 0;
     uint64_t mFallbackFrameNumber = 100;
     std::shared_ptr<Choreographer> mChoreographer;
+
+    //-----------------------rk code----------
+    std::string mDefaultBbqName = "";
+    std::string mDefaultBbqChildName = "";
+    //----------------------------------------
 };
 
 }; // namespace android
