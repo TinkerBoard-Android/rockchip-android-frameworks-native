@@ -804,9 +804,19 @@ void Layer::prepareReleaseCallbacks(ftl::Future<FenceResult> futureFenceResult,
     }
 
     if (mBufferInfo.mBuffer) {
-        mPreviouslyPresentedLayerStacks.push_back(layerStack);
+//RK_code_bgein---
+        bool found_layer_stack = false;
+        for(auto &old_stack: mPreviouslyPresentedLayerStacks){
+            if(layerStack == old_stack){
+                found_layer_stack = true;
+                break;
+            }
+        }
+        if(!found_layer_stack){
+            mPreviouslyPresentedLayerStacks.push_back(layerStack);
+        }
+//RK_code_end---
     }
-
     if (mDrawingState.frameNumber > 0) {
         mDrawingState.previousFrameNumber = mDrawingState.frameNumber;
     }
