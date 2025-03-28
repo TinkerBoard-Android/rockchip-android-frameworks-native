@@ -168,6 +168,11 @@ constexpr int LOGTAG_INPUT_CANCEL = 62003;
 
 const ui::Transform kIdentityTransform;
 
+//------rk code start------
+const char *kRkHandWriteName = "rk_handwrite_sf";
+const size_t kRkHandWriteNameLen = 15;
+//------rk code end------
+
 inline nsecs_t now() {
     return systemTime(SYSTEM_TIME_MONOTONIC);
 }
@@ -3119,6 +3124,14 @@ static bool canBeObscuredBy(const sp<WindowInfoHandle>& windowHandle,
     } else if (otherInfo->displayId != info->displayId) {
         return false;
     }
+    //------rk code start------
+    const std::string otherHandleName = otherHandle->getName();
+    const size_t otherHandleNameLen = otherHandleName.length();
+    if (otherHandleNameLen >= kRkHandWriteNameLen
+            && 0 == strncmp(kRkHandWriteName, otherHandleName.c_str(), kRkHandWriteNameLen)) {
+        return false;
+    }
+    //------rk code end------
     return true;
 }
 
