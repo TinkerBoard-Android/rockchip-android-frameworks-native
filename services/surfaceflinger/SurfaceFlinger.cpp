@@ -8646,6 +8646,15 @@ std::vector<std::pair<Layer*, LayerFE*>> SurfaceFlinger::moveSnapshotsToComposit
                                                 "Couldnt find layer object for %s",
                                                 snapshot->getDebugString().c_str());
                 auto& legacyLayer = it->second;
+#if (RK_NV12_10_TO_P010_BY_NEON | RK_NV12_10_TO_NV12_BY_NEON | RK_NV12_10_TO_NV12_BY_RGA)
+#ifndef HAL_PIXEL_FORMAT_YCrCb_NV12_10
+#define HAL_PIXEL_FORMAT_YCrCb_NV12_10 0x17
+#endif
+                    if(legacyLayer->hasBufferInFormat(HAL_PIXEL_FORMAT_YCrCb_NV12_10)){
+                            snapshot->mRenderEngineWapper = std::make_shared<surfaceflinger::frontend::RenderEngineWapper>
+                                                                        (getRenderEngine());
+                    }
+#endif
                 sp<LayerFE> layerFE = legacyLayer->getCompositionEngineLayerFE(snapshot->path);
                 snapshot->fps = getLayerFramerate(currentTime, snapshot->sequence);
                 layerFE->mSnapshot = std::move(snapshot);

@@ -36,6 +36,9 @@ cc_defaults {
         "-Wunreachable-code",
         "-Wunused",
     ],
+    shared_libs: [
+        "librga",
+    ],
 }
 
 cc_defaults {
