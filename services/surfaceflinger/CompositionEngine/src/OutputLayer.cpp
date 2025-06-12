@@ -186,6 +186,25 @@ FloatRect OutputLayer::calculateOutputSourceCrop(uint32_t internalDisplayRotatio
     return crop;
 }
 
+//RK code
+// Fix White line in case that layer is mixed GPU and HW composite.
+//
+// In scenarios where the decimal part of certain rect values is 0.5,
+// using the rounding method might result in inconsistencies where the GPU's internal calculations do not round up,
+// while the CPU calculations do round up.
+// Change to +0.499 than clip will better align between GPU and CPU result
+// redmine: #547677 #540271
+
+static Rect ClipFloatRect2Rect(FloatRect rectf){
+    Rect r;
+    r.left = static_cast<int32_t>(rectf.left+0.499);
+    r.top = static_cast<int32_t>(rectf.top+0.499);
+    r.right = static_cast<int32_t>(rectf.right+0.499);
+    r.bottom = static_cast<int32_t>(rectf.bottom+0.499);
+    return r;
+}
+//RK code
+
 Rect OutputLayer::calculateOutputDisplayFrame() const {
     const auto& layerState = *getLayerFE().getCompositionState();
     const auto& outputState = getOutput().getState();
@@ -253,7 +272,7 @@ Rect OutputLayer::calculateOutputDisplayFrame() const {
 
     // convert from layerStackSpace to displaySpace
     const ui::Transform displayTransform{outputState.transform};
-    return Rect(displayTransform.transform(frame));
+    return ClipFloatRect2Rect(displayTransform.transform(frame));
 }
 
 uint32_t OutputLayer::calculateOutputRelativeBufferTransform(
