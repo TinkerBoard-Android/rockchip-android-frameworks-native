@@ -203,6 +203,31 @@ enum class LatchUnsignaledConfig {
 using DisplayColorSetting = compositionengine::OutputColorSetting;
 
 //RK Code begin-----
+
+#ifndef HAL_PIXEL_FORMAT_YUV420_8BIT_RFBC
+static const int HAL_PIXEL_FORMAT_YUV420_8BIT_RFBC = 0x200;
+#endif
+#ifndef HAL_PIXEL_FORMAT_YUV420_10BIT_RFBC
+static const int HAL_PIXEL_FORMAT_YUV420_10BIT_RFBC = 0x201;
+#endif
+#ifndef HAL_PIXEL_FORMAT_YUV422_8BIT_RFBC
+static const int HAL_PIXEL_FORMAT_YUV422_8BIT_RFBC = 0x202;
+#endif
+#ifndef HAL_PIXEL_FORMAT_YUV422_10BIT_RFBC
+static const int HAL_PIXEL_FORMAT_YUV422_10BIT_RFBC = 0x203;
+#endif
+#ifndef HAL_PIXEL_FORMAT_YUV444_8BIT_RFBC
+static const int HAL_PIXEL_FORMAT_YUV444_8BIT_RFBC = 0x204;
+#endif
+#ifndef HAL_PIXEL_FORMAT_YUV444_10BIT_RFBC
+static const int HAL_PIXEL_FORMAT_YUV444_10BIT_RFBC = 0x205;
+#endif
+#ifndef HAL_PIXEL_FORMAT_YCrCb_NV12
+static const int HAL_PIXEL_FORMAT_YCrCb_NV12 = 0x15;
+#endif
+#ifndef HAL_PIXEL_FORMAT_YCrCb_NV12_10
+static const int HAL_PIXEL_FORMAT_YCrCb_NV12_10 = 0x17;
+#endif
 class RK_SfFeatureFlags{
     public:
         enum RkNv15CvtFunc{
@@ -229,11 +254,18 @@ class RK_SfFeatureFlags{
             }
             return eNv15CvtFunc;
         }
+        inline bool UseRfbcCvt(){
+            if(!bInit_){
+                Init();
+            }
+            return bUseRfbcCvt;
+        }
     private:
         bool bInit_ = false;
         bool bDisableVirtualDispAfbc = false;
         bool bVirtualDispUseNoAfbc = false;
         RkNv15CvtFunc eNv15CvtFunc = RK_NV15_BYPASS;
+        bool bUseRfbcCvt = false;
         void Init(){
             char value[PROPERTY_VALUE_MAX] = "";
             //目前RK支持Android15平台均使用Gralloc4，
@@ -261,6 +293,7 @@ class RK_SfFeatureFlags{
             }else if(strcmp(value,"rk3576") == 0){
                 bVirtualDispUseNoAfbc = true;
                 eNv15CvtFunc = RK_NV15_BYPASS;
+                bUseRfbcCvt = true;
             }else if(strcmp(value,"rk3588") == 0){
                 bVirtualDispUseNoAfbc = true;
                 eNv15CvtFunc = RK_NV15_BYPASS;

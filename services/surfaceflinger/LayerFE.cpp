@@ -411,6 +411,114 @@ struct Rk_Nv15CvtFunctions{
 
 }mRkNv15CvtFunctions_;
 
+struct Rk_RfbcCvtFunctions{
+  public:
+
+    static bool IsRfbcFormat(int halFormat) {
+        switch (halFormat) {
+            case HAL_PIXEL_FORMAT_YUV420_8BIT_RFBC:
+            case HAL_PIXEL_FORMAT_YUV422_8BIT_RFBC:
+            case HAL_PIXEL_FORMAT_YUV444_8BIT_RFBC:
+            case HAL_PIXEL_FORMAT_YUV420_10BIT_RFBC:
+            case HAL_PIXEL_FORMAT_YUV422_10BIT_RFBC:
+                // case HAL_PIXEL_FORMAT_YUV444_10BIT_RFBC: //Not supported by RGA yet
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    static int HalRfbcToRgaFormat(int halFormat) {
+        switch (halFormat) {
+            case HAL_PIXEL_FORMAT_YUV420_8BIT_RFBC:
+                return RK_FORMAT_YCbCr_420_SP;
+            case HAL_PIXEL_FORMAT_YUV422_8BIT_RFBC:
+                return RK_FORMAT_YCbCr_422_SP;
+            case HAL_PIXEL_FORMAT_YUV444_8BIT_RFBC:
+                return RK_FORMAT_YCbCr_444_SP;
+            case HAL_PIXEL_FORMAT_YUV420_10BIT_RFBC:
+                return RK_FORMAT_YCbCr_420_SP_10B;
+            case HAL_PIXEL_FORMAT_YUV422_10BIT_RFBC:
+                return RK_FORMAT_YCbCr_422_SP_10B;
+            // case HAL_PIXEL_FORMAT_YUV444_10BIT_RFBC:
+            default:
+                return halFormat;
+        }
+        return halFormat;
+    }
+
+    const sp<GraphicBuffer>& ConvertRfbcByRga(sp<GraphicBuffer> src_buf, const Rect& rect, int src_width, int src_height)
+    {
+        int ret = 0;
+        rga_buffer_t src;
+        rga_buffer_t dst;
+        rga_buffer_t pat;
+        im_rect src_rect;
+        im_rect dst_rect;
+        im_rect pat_rect;
+
+        memset(&src, 0, sizeof(rga_buffer_t));
+        memset(&dst, 0, sizeof(rga_buffer_t));
+        memset(&pat, 0, sizeof(rga_buffer_t));
+        memset(&src_rect, 0, sizeof(im_rect));
+        memset(&dst_rect, 0, sizeof(im_rect));
+        memset(&pat_rect, 0, sizeof(im_rect));
+
+        dst_rect.x = src_rect.x = rect.left;
+        dst_rect.y = src_rect.y = rect.top;
+        dst_rect.width  = src_rect.width  = rect.right - rect.left;
+        dst_rect.height = src_rect.height = rect.bottom -  rect.top;
+
+        static int yuvcnt;
+        int yuvIndex = 0;
+        yuvcnt ++;
+        yuvIndex = yuvcnt % MAX_NO_RFBC_DST_BUFFER_NUM;
+        uint32_t dst_width = (uint32_t)ALIGN(src_width, 16);
+        uint32_t dst_height = (uint32_t)src_height;
+        if((dstBufferNoRfbc[yuvIndex] != NULL) &&
+            (dst_width != dstBufferNoRfbc[yuvIndex]->getWidth() ||
+            dst_height != dstBufferNoRfbc[yuvIndex]->getHeight()))
+        {
+            dstBufferNoRfbc[yuvIndex] = NULL;
+        }
+        if(dstBufferNoRfbc[yuvIndex] == NULL)
+        {
+            ALOGV("RFBC-Convert: new GraphicBuffer w:%d h:%d f:0x%x u:0x%x\n",
+                    src_width, src_height, dstConvBufFormat, dstBufAllocUsage);
+            dstBufferNoRfbc[yuvIndex] = sp<GraphicBuffer>::make(dst_width, dst_height,
+                                                        dstConvBufFormat, dstBufAllocUsage);
+        }
+
+        src = wrapbuffer_GraphicBuffer(src_buf);
+        src.rd_mode = IM_RKFBC64x4_MODE;
+        src.format = HalRfbcToRgaFormat((int)src_buf->getPixelFormat());
+        dst = wrapbuffer_GraphicBuffer(dstBufferNoRfbc[yuvIndex]);
+
+        ret = improcess(src, dst, pat, src_rect, dst_rect, pat_rect, 0);
+        if (ret != IM_STATUS_SUCCESS) {
+            ALOGE("RFBC-Convert: RGA run fail! src[x=%d,y=%d,w=%d,h=%d,ws=%d,format=0x%x], "
+                                    "dst[x=%d,y=%d,w=%d,h=%d,ws=%d,format=0x%x]\n",
+                                    src_rect.x, src_rect.y, src_rect.width, src_rect.height,
+                                    src_buf->getStride(), src_buf->getPixelFormat(),
+                                    dst_rect.x, dst_rect.y, dst_rect.width, dst_rect.height,
+                                    dstBufferNoRfbc[yuvIndex]->getStride(), dstBufferNoRfbc[yuvIndex]->getPixelFormat());
+            ALOGE("RFBC-Convert: RGA running failed, %s\n", imStrError((IM_STATUS)ret));
+        }
+
+        return dstBufferNoRfbc[yuvIndex];
+    }
+
+  private:
+    static constexpr int MAX_NO_RFBC_DST_BUFFER_NUM =2;
+    sp<GraphicBuffer> dstBufferNoRfbc[MAX_NO_RFBC_DST_BUFFER_NUM];
+    static constexpr int dstConvBufFormat = HAL_PIXEL_FORMAT_YCrCb_NV12;
+    static constexpr uint32_t dstBufAllocUsage = GraphicBuffer::USAGE_HW_TEXTURE;
+
+    template <typename T>
+    inline static T ALIGN(T value, T base) {
+        return (((value) + ((base)-1)) & ~((base)-1));
+    }
+}mRkRfbcCvtFunctions;
 
 std::optional<compositionengine::LayerFE::LayerSettings> LayerFE::prepareClientComposition(
         compositionengine::LayerFE::ClientCompositionTargetSettings& targetSettings) const {
@@ -592,6 +700,19 @@ void LayerFE::prepareBufferStateClientComposition(
     if (mRKSfFeatureFlags.Nv15CvtFunc()!=RK_SfFeatureFlags::RK_NV15_BYPASS && 
         mSnapshot->externalTexture && mSnapshot->externalTexture->getPixelFormat() == Rk_Nv15CvtFunctions::HAL_PIXEL_FORMAT_YCrCb_NV12_10_) {
         const sp<GraphicBuffer> &dstGraphicBuffer = mRkNv15CvtFunctions_.compatible_rk_nv12_10_format(mSnapshot->externalTexture->getBuffer(), mSnapshot->bufferSize);
+        std::shared_ptr<renderengine::ExternalTexture> externalTexture = std::make_shared<renderengine::impl::ExternalTexture>(
+                                                                    dstGraphicBuffer, mSnapshot->mRenderEngineWapper->mRenderEngine,
+                                                                    renderengine::impl::ExternalTexture::Usage::READABLE);
+        layerSettings.source.buffer.buffer = externalTexture;
+    }
+
+    if (mRKSfFeatureFlags.UseRfbcCvt() &&
+        mSnapshot->externalTexture && mRkRfbcCvtFunctions.IsRfbcFormat(mSnapshot->externalTexture->getPixelFormat())) {
+        const sp<GraphicBuffer> &dstGraphicBuffer =
+                mRkRfbcCvtFunctions.ConvertRfbcByRga(mSnapshot->externalTexture->getBuffer(),
+                                                     mSnapshot->bufferSize,
+                                                     (int)mSnapshot->externalTexture->getWidth(),
+                                                     (int)mSnapshot->externalTexture->getHeight());
         std::shared_ptr<renderengine::ExternalTexture> externalTexture = std::make_shared<renderengine::impl::ExternalTexture>(
                                                                     dstGraphicBuffer, mSnapshot->mRenderEngineWapper->mRenderEngine,
                                                                     renderengine::impl::ExternalTexture::Usage::READABLE);

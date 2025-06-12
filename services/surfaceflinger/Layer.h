@@ -381,9 +381,6 @@ public:
     void recordLayerHistoryBufferUpdate(const scheduler::LayerProps&, nsecs_t now);
     void recordLayerHistoryAnimationTx(const scheduler::LayerProps&, nsecs_t now);
     bool hasBuffer() const { return mBufferInfo.mBuffer != nullptr; }
-    //RK code begin
-    bool hasBufferInFormat(int format) const { return mBufferInfo.mBuffer != nullptr && mBufferInfo.mBuffer->getPixelFormat() == format; }
-    //RK code end
     void setTransformHint(std::optional<ui::Transform::RotationFlags> transformHint) {
         mTransformHint = transformHint;
     }
