@@ -1142,6 +1142,7 @@ std::optional<hal::HWDisplayId> HWComposer::fromPhysicalDisplayId(
 
 bool HWComposer::shouldIgnoreHotplugConnect(hal::HWDisplayId hwcDisplayId, uint8_t port,
                                             bool hasDisplayIdentificationData) const {
+
     if (mActivePorts.contains(port)) {
         ALOGE("Ignoring connection of display %" PRIu64 ". Port %" PRIu8
               " is already in active use.",
@@ -1201,6 +1202,13 @@ std::optional<DisplayIdentificationInfo> HWComposer::onHotplugConnect(
             ALOGI("Switching to %s multi-display mode",
                   mHasMultiDisplaySupport ? "generalized" : "legacy");
         }
+        //rk-code begin
+        // use hwcDisplayId for id if edid report not enabled
+        if (!hasDisplayIdentificationData){
+            const bool isPrimary = !mPrimaryHwcDisplayId;
+            port = isPrimary ? LEGACY_DISPLAY_TYPE_PRIMARY : hwcDisplayId;
+        }
+        //rk-code end
 
         if (shouldIgnoreHotplugConnect(hwcDisplayId, port, hasDisplayIdentificationData)) {
             return {};
