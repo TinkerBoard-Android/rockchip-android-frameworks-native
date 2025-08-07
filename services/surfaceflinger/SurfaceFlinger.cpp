@@ -2903,7 +2903,11 @@ CompositeResultsPerDisplay SurfaceFlinger::composite(
     // Tracks layer stacks of displays that are added to CompositionEngine output.
     ui::DisplayMap<ui::LayerStack, ftl::Unit> outputLayerStacks;
     auto isUniqueOutputLayerStack = [&outputLayerStacks](DisplayId id, ui::LayerStack layerStack) {
-        if (FlagManager::getInstance().reject_dupe_layerstacks()) {
+        //if (FlagManager::getInstance().reject_dupe_layerstacks() {
+        //----rk-code----
+        if (FlagManager::getInstance().reject_dupe_layerstacks() &&
+            base::GetProperty("service.bootanim.exit"s, "0"s) == "1") {
+        //---------------
             if (layerStack != ui::INVALID_LAYER_STACK && outputLayerStacks.contains(layerStack)) {
                 // TODO: remove log and DisplayId from params once reject_dupe_layerstacks flag is
                 // removed
