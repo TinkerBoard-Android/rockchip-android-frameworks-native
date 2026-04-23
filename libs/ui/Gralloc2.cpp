@@ -106,11 +106,12 @@ status_t Gralloc2Mapper::validateBufferDescriptorInfo(
     }
 
     if (descriptorInfo->usage & ~validUsageBits) {
-        ALOGE("buffer descriptor contains invalid usage bits 0x%" PRIx64,
+        ALOGW("buffer descriptor contains invalid usage bits 0x%" PRIx64,
               descriptorInfo->usage & ~validUsageBits);
-        return BAD_VALUE;
+        // return BAD_VALUE;
     }
 
+#if 0
     // Gralloc2 implementations never understand non-BLOB with GPU_DATA_BUFFER
     // and do not reliably reject it.
     if (descriptorInfo->usage & BufferUsage::GPU_DATA_BUFFER &&
@@ -118,6 +119,7 @@ status_t Gralloc2Mapper::validateBufferDescriptorInfo(
         ALOGE("gralloc2 does not support non-BLOB pixel formats with GPU_DATA_BUFFER usage");
         return BAD_VALUE;
     }
+#endif
 
     return NO_ERROR;
 }

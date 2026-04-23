@@ -958,6 +958,19 @@ void SurfaceFlinger::init() FTL_FAKE_GUARD(kMainThreadContext) {
         });
     }
 
+    //-------rk-code-begin-----
+    // Check hotplug events after scheduler init, so no event will be missed.
+    bool isHotplugPending = false;
+    {
+        std::lock_guard<std::mutex> lock(mHotplugMutex);
+        isHotplugPending = mPendingHotplugEvents.size()>0;
+    }
+
+    if(mScheduler && isHotplugPending){
+        mScheduler->scheduleConfigure();
+    }
+    //-------rk-code-end-----
+
     ALOGV("Done initializing");
 }
 
@@ -3670,6 +3683,18 @@ void SurfaceFlinger::processDisplayChangesLocked() {
         for (size_t i = 0; i < curr.size(); i++) {
             const wp<IBinder>& displayToken = curr.keyAt(i);
             if (draw.indexOfKey(displayToken) < 0) {
+                //-------rk-code-----
+                //RK: onHotplug should be called even before processDisplayAdded.
+                //    In fast unplug-plug, SF delete PhysicalDisplay that is needed here,
+                //    causing display not found in HwComposer
+                //    Defect #490835: 连着DP线重启，开机后DP端不显示
+                const DisplayDeviceState& currentState = curr[i];
+                if(getHwComposer().fromPhysicalDisplayId(currentState.physical->id)!=currentState.physical->hwcDisplayId){
+                    if (const auto& physical = currentState.physical) {
+                        getHwComposer().onHotplug(physical->hwcDisplayId, hal::Connection::CONNECTED);
+                    }
+                }
+                //------------
                 processDisplayAdded(displayToken, curr[i]);
             }
         }
@@ -4561,7 +4586,7 @@ bool SurfaceFlinger::shouldLatchUnsignaled(const sp<Layer>& layer, const layer_s
 
 status_t SurfaceFlinger::setTransactionState(
         const FrameTimelineInfo& frameTimelineInfo, Vector<ComposerState>& states,
-        const Vector<DisplayState>& displays, uint32_t flags, const sp<IBinder>& applyToken,
+        Vector<DisplayState>& displays, uint32_t flags, const sp<IBinder>& applyToken,
         InputWindowCommands inputWindowCommands, int64_t desiredPresentTime, bool isAutoTimestamp,
         const std::vector<client_cache_t>& uncacheBuffers, bool hasListenerCallbacks,
         const std::vector<ListenerCallbacks>& listenerCallbacks, uint64_t transactionId,
@@ -4572,11 +4597,11 @@ status_t SurfaceFlinger::setTransactionState(
     const int originPid = ipc->getCallingPid();
     const int originUid = ipc->getCallingUid();
     uint32_t permissions = LayerStatePermissions::getTransactionPermissions(originPid, originUid);
-    for (auto composerState : states) {
+    for (auto& composerState : states) {
         composerState.state.sanitize(permissions);
     }
 
-    for (DisplayState display : displays) {
+    for (DisplayState& display : displays) {
         display.sanitize(permissions);
     }
 
